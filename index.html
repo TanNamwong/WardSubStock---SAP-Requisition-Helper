@@ -139,6 +139,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
 header .dt{font-size:11.5px;padding:4px 9px}
 #prt{display:none}
 @media print{body>*:not(#prt){display:none!important}html,body{height:auto;overflow:visible;background:#fff}#prt{display:block;color:#000;font:12px/1.45 'Noto Sans Thai',sans-serif}#prt h1{font-size:18px;margin:0 0 4px}#prt h2{display:block;font-size:14px;margin:16px 0 4px}#prt h2:before{display:none}#prt table{width:100%;border-collapse:collapse}#prt th,#prt td{border:1px solid #888;padding:3px 6px;text-align:left}#prt th{background:#e3efee}#prt tr{break-inside:avoid}@page{margin:12mm}}
+.btn:disabled{opacity:.45;box-shadow:none}
 </style>
 </head>
 <body>
@@ -467,6 +468,24 @@ function bkDo(){
  if(!BKO)return;try{localStorage.setItem('wardstock2_prev',localStorage.getItem('wardstock2')||'');const d=BKO.data;d.user=S.user;localStorage.setItem('wardstock2',JSON.stringify(d));pwLS.s('ws_lastbk',Date.now());location.reload()}catch(e){toast('กู้คืนไม่สำเร็จ พื้นที่เก็บข้อมูลเต็ม')}}
 function bkUndo(){if(!confirm('ย้อนกลับไปข้อมูลก่อนกู้คืนครั้งล่าสุด?'))return;try{const p=localStorage.getItem('wardstock2_prev');if(!p)return;localStorage.setItem('wardstock2',p);localStorage.removeItem('wardstock2_prev');location.reload()}catch(e){}}
 
+/* --- ล้างข้อมูลทั้งหมด (ต้องยืนยัน) --- */
+function clrOpen(){
+ const rd=(v,t,d,c)=>`<label class="card row" style="gap:10px;align-items:flex-start"><input type="radio" name="cm" value="${v}" ${c?'checked':''} style="width:22px;height:22px;flex:none"><span><b>${t}</b><br><small class="mu">${d}</small></span></label>`;
+ sheet(`<h2>🗑️ ล้างข้อมูลทั้งหมด</h2><div class="card" style="background:var(--rb)"><b>⚠️ ข้อมูลในเครื่องนี้จะถูกลบ</b><div class="mu">${S.items.length} รายการพัสดุ · ${S.logs.length} รายการประวัติ ย้อนกลับได้เฉพาะจากไฟล์สำรอง หรือลิงก์ "ย้อนกลับ" ในเมนู จัดการ</div></div>
+ <button class="btn s w" onclick="bkExport()">💾 สำรองข้อมูลก่อนล้าง (แนะนำ)</button>
+ <h3>เลือกรูปแบบการล้าง</h3>${rd('empty','เริ่มใหม่แบบว่าง','ลบรายการพัสดุ ประวัติ และตะกร้า เก็บหมวดหมู่และชื่อผู้ใช้ไว้',1)}${rd('sample','คืนค่าเริ่มต้น','กลับเป็นข้อมูลตัวอย่างตั้งต้นของแอป (ชื่อผู้ใช้จะรีเซ็ตด้วย)',0)}
+ <p class="mu">ถ้าใช้ซิงก์กับเพื่อนร่วมงาน ควรล้างทั้งสองเครื่อง ไม่เช่นนั้นข้อมูลเก่าอาจถูกรวมกลับมา</p>
+ <p>พิมพ์คำว่า <b>ล้างข้อมูล</b> เพื่อยืนยัน</p><input id="clq" placeholder="ล้างข้อมูล" autocomplete="off" oninput="$('#clb').disabled=this.value.trim()!=='ล้างข้อมูล'">
+ <div class="row" style="margin-top:12px"><button class="btn s" style="flex:1" onclick="closeSh()">ยกเลิก</button><button class="btn d" id="clb" style="flex:1" disabled onclick="clrDo()">ล้างข้อมูล</button></div>`)}
+function clrDo(){
+ const q=$('#clq');if(!q||q.value.trim()!=='ล้างข้อมูล')return;
+ const m=(document.querySelector('input[name=cm]:checked')||{}).value;
+ try{localStorage.setItem('wardstock2_prev',localStorage.getItem('wardstock2')||'');
+  if(m==='sample'){localStorage.removeItem('wardstock2')}
+  else{S.items=[];S.old=[];S.logs=[];S.cart={};save()}
+  location.reload()
+ }catch(e){toast('ล้างข้อมูลไม่สำเร็จ')}}
+
 /* --- ทำงานร่วมกัน 2 คน: ส่ง/รับไฟล์อัพเดท แล้วผสานแบบไม่ซ้ำ --- */
 async function syExport(){
  const o={app:'ward-stock',kind:'sync',v:1,t:new Date().toISOString(),by:S.user,cats:S.cats,
@@ -517,9 +536,10 @@ function syApply(){
 /* --- การ์ดในเมนู จัดการ --- */
 function bkCard(){
  const prev=!!pwLS.g('wardstock2_prev');
- return `<div class="card"><b>💾 สำรองข้อมูล</b><div class="mu" style="margin:4px 0 10px">สำรองล่าสุด: ${ago(+pwLS.g('ws_lastbk'))} · เก็บไฟล์ไว้ใน LINE/Drive เผื่อเครื่องหาย</div><div class="row"><button class="btn" style="flex:1" onclick="bkExport()">💾 สำรองข้อมูล</button><button class="btn s" style="flex:1" onclick="$('#fBk').click()">📂 กู้คืน</button></div>${prev?'<div style="margin-top:8px"><a href="#" style="color:var(--pr)" class="mu" onclick="bkUndo();return false">↩️ ย้อนกลับก่อนกู้คืน/ผสานครั้งล่าสุด</a></div>':''}</div>
+ return `<div class="card"><b>💾 สำรองข้อมูล</b><div class="mu" style="margin:4px 0 10px">สำรองล่าสุด: ${ago(+pwLS.g('ws_lastbk'))} · เก็บไฟล์ไว้ใน LINE/Drive เผื่อเครื่องหาย</div><div class="row"><button class="btn" style="flex:1" onclick="bkExport()">💾 สำรองข้อมูล</button><button class="btn s" style="flex:1" onclick="$('#fBk').click()">📂 กู้คืน</button></div>${prev?'<div style="margin-top:8px"><a href="#" style="color:var(--pr)" class="mu" onclick="bkUndo();return false">↩️ ย้อนกลับก่อนกู้คืน/ผสาน/ล้างข้อมูลครั้งล่าสุด</a></div>':''}</div>
  <div class="card"><b>🤝 ทำงานร่วมกัน 2 คน</b><div class="mu" style="margin:4px 0 10px">ส่งไฟล์อัพเดทให้กัน ยอดตัด/รับเข้าของทั้งสองคนจะรวมกันโดยไม่ซ้ำ · ส่งล่าสุด: ${ago(+pwLS.g('ws_lastsend'))} · ผสานล่าสุด: ${ago(+pwLS.g('ws_lastsync'))}</div><div class="row"><button class="btn" style="flex:1" onclick="syExport()">📤 ส่งไฟล์อัพเดท</button><button class="btn s" style="flex:1" onclick="$('#fSy').click()">📥 รับไฟล์อัพเดท</button></div>
- <details style="margin-top:10px"><summary class="mu" style="cursor:pointer">วิธีใช้ (ทำครั้งแรกครั้งเดียว)</summary><div class="mu" style="margin-top:6px;line-height:1.6">1) คนแรก กด "สำรองข้อมูล" ส่งไฟล์ให้อีกคน → อีกคนกด "กู้คืน" (เพื่อให้เริ่มจากข้อมูลชุดเดียวกัน)<br>2) ต่างคนต่างทำงานปกติ<br>3) เมื่อต้องการรวมยอด กด "ส่งไฟล์อัพเดท" ส่งทาง LINE ให้อีกคน<br>4) อีกคนกด "รับไฟล์อัพเดท" เลือกไฟล์ ตรวจสรุป แล้วกด "ผสานข้อมูล"<br>5) ทำสลับกันได้เรื่อย ๆ รับไฟล์ซ้ำกี่ครั้งก็ไม่ซ้ำซ้อน<br><b>หมายเหตุ:</b> รายการพัสดุที่เพิ่มใหม่ควรใช้รหัสต่างกัน ตัดสต๊อกชิ้นเดียวกันพร้อมกันได้ แต่ถ้ายอดไม่พอ แอปจะเตือนให้นับสต๊อกจริง</div></details></div>`}
+ <details style="margin-top:10px"><summary class="mu" style="cursor:pointer">วิธีใช้ (ทำครั้งแรกครั้งเดียว)</summary><div class="mu" style="margin-top:6px;line-height:1.6">1) คนแรก กด "สำรองข้อมูล" ส่งไฟล์ให้อีกคน → อีกคนกด "กู้คืน" (เพื่อให้เริ่มจากข้อมูลชุดเดียวกัน)<br>2) ต่างคนต่างทำงานปกติ<br>3) เมื่อต้องการรวมยอด กด "ส่งไฟล์อัพเดท" ส่งทาง LINE ให้อีกคน<br>4) อีกคนกด "รับไฟล์อัพเดท" เลือกไฟล์ ตรวจสรุป แล้วกด "ผสานข้อมูล"<br>5) ทำสลับกันได้เรื่อย ๆ รับไฟล์ซ้ำกี่ครั้งก็ไม่ซ้ำซ้อน<br><b>หมายเหตุ:</b> รายการพัสดุที่เพิ่มใหม่ควรใช้รหัสต่างกัน ตัดสต๊อกชิ้นเดียวกันพร้อมกันได้ แต่ถ้ายอดไม่พอ แอปจะเตือนให้นับสต๊อกจริง</div></details></div>
+ <div class="card"><b>🗑️ ล้างข้อมูล</b><div class="mu" style="margin:4px 0 10px">ลบข้อมูลทั้งหมดในเครื่องนี้ ต้องพิมพ์ยืนยันก่อน</div><button class="btn d w" onclick="clrOpen()">🗑️ ล้างข้อมูลทั้งหมด</button></div>`}
 
 /* --- ส่งออกรายงาน Excel / PDF --- */
 function repData(){
@@ -553,7 +573,7 @@ function repPdf(){
  window.onafterprint=()=>{$('#prt').innerHTML=''};setTimeout(()=>window.print(),150);toast('เลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์')}
 
 /* ===== PWA: ติดตั้งลงหน้าจอหลัก + แจ้งเตือนอัพเดทออนไลน์ ===== */
-const APP_VER='1.4.0';
+const APP_VER='1.4.1';
 let PW={dip:null,reg:null,upd:false,reload:false};
 const pwLS={g:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const pwStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
