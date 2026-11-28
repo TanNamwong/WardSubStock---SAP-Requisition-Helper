@@ -253,6 +253,7 @@ if(!S.imp3){S.imp3=1;
 function syncCats(){CATS.length=0;Object.keys(NUM).forEach(k=>delete NUM[k]);Object.keys(ICO).forEach(k=>delete ICO[k]);S.cats.forEach(c=>{CATS.push(c.n);NUM[c.n]=c.num;ICO[c.n]=c.ico})}
 /* --- sync core: ทุกธุรกรรมมี uid เพื่อผสานข้อมูลสองเครื่องโดยไม่ซ้ำ --- */
 function hsh(s){let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return(h>>>0).toString(36)}
+function syId(){return'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 function syLegacy(){const c={};(S.logs||[]).forEach(l=>{if(l.uid)return;const k=[l.t,l.ty,l.id,l.q,l.bal,l.by].join('|');c[k]=(c[k]||0)+1;l.uid='g'+hsh(k)+'-'+c[k];l.g=1})}
 function syStamp(){(S.logs||[]).forEach(l=>{if(l.uid)return;l.uid='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);l.ts=Date.now();const i=it(l.id);if(i)l.c=i.code;if(l.d==null){if(l.ty==='ตัดสต๊อก')l.d=-l.q;else if(l.ty==='รับเข้า')l.d=l.q;else if(l.ty==='ปรับยอด')l.d=l.up?l.q:-l.q}})}
 syLegacy();
@@ -377,7 +378,7 @@ function saveItem(id){const code=clean($('#f1').value).toUpperCase(),name=clean(
  if(S.items.some(x=>x.id!=id&&x.code===code))return toast('รหัสนี้ถูกใช้แล้ว');
  const max=+$('#f4').value||0,min=+$('#f5').value||0;if(max<min)return toast('Max ต้องไม่น้อยกว่า Min');
  const tr=!!(id&&it(id).track),ex=null,nq=Math.max(0,+$('#f7').value||0);let i;
- if(!id){i={id:Math.max(0,...S.items.concat(S.old).map(x=>x.id))+1,b:[]};S.items.push(i)}else i=it(id);
+ if(!id){i={id:Math.max(0,...S.items.concat(S.old).map(x=>x.id))+1,cid:syId(),b:[]};S.items.push(i)}else i=it(id);
  Object.assign(i,{code,name,cat:$('#f3').value,unit:clean($('#f6').value)||'หน่วย',max,min,track:tr,mt:Date.now()});
  const d=nq-stock(i);
  if(d>0){const f=!tr&&i.b.find(b=>!b.exp);if(f)f.q+=d;else i.b.push(B(tr?'ตั้งต้น':'-',ex,d))}
@@ -394,44 +395,63 @@ render();
 /* ===== นำเข้ารายการ จากไฟล์ / รูป / กล้อง ===== */
 let IMP=[];
 const loadJS=u=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=u;e.onload=ok;e.onerror=()=>no(new Error('load'));document.head.appendChild(e)});
+const CODE1=/^(?:[A-Za-z]{1,6}-\d+[A-Za-z0-9\-]*|[A-Za-z]{2,6}\d{3,}[A-Za-z0-9\-]*|\d{5,14}|\d{2,}(?:-\d+)+)$/;
+function fixNum(t){return/^[0-9OolI|SB]{5,14}$/.test(t)&&(t.match(/\d/g)||[]).length>=t.length*.6?t.replace(/[Oo]/g,'0').replace(/[lI|]/g,'1').replace(/S/g,'5').replace(/B/g,'8'):t}
+const isCode=t=>CODE1.test(fixNum(String(t||'')));
+function takeCode(line){
+ const t=line.split(/\s+/).filter(Boolean);
+ if(t.length>2&&/^\d{1,3}$/.test(t[0])&&isCode(t[1]))t.shift();
+ if(t.length>1&&isCode(t[0]))return{code:fixNum(t[0]),name:t.slice(1).join(' ')};
+ if(t.length>1&&isCode(t[t.length-1]))return{code:fixNum(t[t.length-1]),name:t.slice(0,-1).join(' ')};
+ return{code:'',name:t.join(' ')}}
+const tj=x=>x.replace(/([\u0E00-\u0E7F])[ \t]+(?=[\u0E00-\u0E7F])/g,'$1');
 function impParse(txt,ocr){
- if(ocr)txt=txt.replace(/([\u0E00-\u0E7F])[ \t]+(?=[\u0E00-\u0E7F])/g,'$1');
  const L=txt.replace(/\r/g,'').split('\n').map(x=>x.trim()).filter(Boolean);if(!L.length)return[];
- const d=L[0].includes('\t')?'\t':L[0].includes('|')?'|':L[0].includes(',')?',':null;
- const H={name:/ชื่อ|รายการ|name|item/i,code:/รหัส|code|sku/i,unit:/หน่วย|unit/i,cat:/หมวด|cat/i,min:/^min|ต่ำ/i,max:/^max|สูง/i,qty:/จำนวน|คงเหลือ|qty|stock/i};
+ const d=ocr?null:L[0].includes('\t')?'\t':L[0].includes('|')?'|':L[0].includes(',')?',':null;
+ const H=[['code',/รหัส|code|sku|barcode|บาร์โค้ด/i],['qty',/จำนวน|คงเหลือ|qty|stock/i],['min',/^min|ต่ำ/i],['max',/^max|สูง/i],['unit',/หน่วย|unit/i],['cat',/หมวด|cat/i],['name',/ชื่อ|รายการ|พัสดุ|name|item|description/i]];
  let map=null,st=0;
- if(d){const m={};L[0].split(d).forEach((x,k)=>{x=x.trim();for(const key in H)if(m[key]==null&&H[key].test(x)){m[key]=k;break}});if(m.name!=null){map=m;st=1}}
+ if(d){const m={};L[0].split(d).forEach((x,k)=>{x=x.trim();for(const[key,re]of H)if(m[key]==null&&re.test(x)){m[key]=k;break}});if(m.name!=null){map=m;st=1}}
  const seen=new Set(),out=[];
  for(const l of L.slice(st)){
   const r={name:'',code:'',unit:'',cat:'',min:'',max:'',qty:''};
-  if(d){const c=l.split(d).map(x=>x.trim().replace(/^"|"$/g,''));if(map){for(const k in map)r[k]=c[map[k]]||''}else{r.name=c[0]||'';r.unit=c[1]||''}}
-  else r.name=l.replace(/^[\-–•*·●○▪■□✓✔]+\s*/,'').replace(/^\d{1,3}\s*[.)\]]\s*/,'');
-  r.name=clean(r.name).replace(/\s{2,}/g,' ');r.code=clean(r.code).toUpperCase();r.unit=clean(r.unit);r.cat=clean(r.cat);
+  if(d){const c=l.split(d).map(x=>x.trim().replace(/^"|"$/g,''));
+   if(map){for(const k in map)r[k]=c[map[k]]||''}
+   else if(isCode(c[0])){r.code=fixNum(c[0]);r.name=c[1]||'';r.unit=c[2]||''}
+   else{r.name=c[0]||'';r.unit=c[1]||''}}
+  else if(ocr&&l.includes('|')){const cs=l.split('|').map(x=>tj(x.trim())).filter(Boolean).filter(x=>!/^\d{1,3}$/.test(x));const ci=cs.findIndex(isCode);if(ci>=0){r.code=fixNum(cs[ci]);cs.splice(ci,1)}r.name=cs[0]||'';if(cs[1]&&cs[1].length<=10&&!/^[\d.,]+$/.test(cs[1]))r.unit=cs[1]}
+  else{const q=takeCode((ocr?tj(l):l).replace(/^[\-–•*·●○▪■□✓✔]+\s*/,'').replace(/^\d{1,3}\s*[.)\]]\s*/,''));r.name=q.name;r.code=q.code}
+  r.sci=/^\d(\.\d+)?E\+?\d+$/i.test(String(r.code).trim());
+  r.name=clean(r.name).replace(/\s{2,}/g,' ');r.code=clean(r.code).replace(/\s+/g,'').toUpperCase();r.unit=clean(r.unit);r.cat=clean(r.cat);
   if(r.name.length<2||!/[\u0E00-\u0E7Fa-zA-Z0-9]/.test(r.name))continue;
   const k=r.name.toLowerCase();if(seen.has(k))continue;seen.add(k);out.push(r)}
  return out}
+function nextCode(used,from){let n=from;const re=/^STK-(\d+)$/i;S.items.concat(S.old).forEach(i=>{const m=re.exec(i.code||'');if(m)n=Math.max(n,+m[1])});used.forEach(c=>{const m=re.exec(c);if(m)n=Math.max(n,+m[1])});let c;do{c='STK-'+String(++n).padStart(3,'0')}while(used.has(c));return c}
 function impCat(v){v=(v||'').trim();if(!v)return'';const c=S.cats.find(c=>c.n===v||String(c.num)===v||c.n.includes(v)||v.includes(c.n));return c?c.n:''}
 function impOpen(rows,src){
  if(!rows.length){closeSh();return toast('ไม่พบรายการที่นำเข้าได้')}
  const dc=MC!=='ทั้งหมด'?MC:S.cats[0].n,have=new Set(S.items.map(i=>i.name.toLowerCase()));
- IMP=rows.map(r=>({...r,dup:have.has(r.name.toLowerCase()),cat:impCat(r.cat)||dc}));IMP.forEach(r=>r.on=!r.dup);impShow(src)}
+ IMP=rows.map(r=>({...r,dup:have.has(r.name.toLowerCase()),cat:impCat(r.cat)||dc}));IMP.forEach(r=>r.on=!r.dup);impCodes();impShow(src)}
+function impCodes(){
+ const ex=new Set(S.items.concat(S.old).map(i=>i.code)),used=new Set(ex),batch=new Set();
+ IMP.forEach(r=>{r.cw='';if(r.sci)r.cw='รหัสเป็นเลขวิทยาศาสตร์ (E+) จาก Excel กรุณาแก้ให้ถูกต้อง';else if(r.code&&ex.has(r.code))r.cw='รหัสนี้มีอยู่แล้ว จะใช้รหัสอัตโนมัติแทน';else if(r.code&&batch.has(r.code))r.cw='รหัสซ้ำกับแถวอื่นในรายการนี้';else if(r.code&&(r.code.length>24||!/^[A-Z0-9][A-Z0-9\-_\/.]*$/.test(r.code)))r.cw='รหัสมีอักขระผิดปกติ ตรวจสอบ';if(r.code)batch.add(r.code)});
+ IMP.forEach(r=>{if(!r.code||r.cw.includes('อัตโนมัติ')||r.cw.includes('E+')||r.cw.includes('ซ้ำ')){r.auto=nextCode(used,0);used.add(r.auto)}else{r.auto='';used.add(r.code)}})}
 function impShow(src){
  {const t=$('#toast');if(t)t.style.display='none'}
  const co=c=>S.cats.map(x=>`<option ${x.n===c?'selected':''}>${x.n}</option>`).join('');
  sheet(`<h2>📥 ตรวจรายการก่อนเพิ่ม</h2><p class="mu">พบ ${IMP.length} รายการ จาก${src} · แก้ไขหรือเอาเครื่องหมายถูกออกได้</p>
  <div class="row" style="margin-bottom:10px"><select id="ica" style="flex:1">${co('')}</select><button class="chip" onclick="IMP.forEach(r=>r.cat=$('#ica').value);impShow('${src}')">ตั้งหมวดทุกรายการ</button></div>
- ${IMP.map((r,k)=>`<div class="card" style="padding:10px"><div class="row"><input type="checkbox" ${r.on?'checked':''} style="width:24px;height:24px;flex:none" onchange="IMP[${k}].on=this.checked;impCnt()"><input value="${r.name}" oninput="IMP[${k}].name=clean(this.value)"></div>${r.dup?'<div class="mu" style="margin:4px 0 0 32px">⚠️ มีชื่อนี้อยู่แล้ว</div>':''}
+ ${IMP.map((r,k)=>`<div class="card" style="padding:10px"><div class="row"><input type="checkbox" ${r.on?'checked':''} style="width:24px;height:24px;flex:none" onchange="IMP[${k}].on=this.checked;impCnt()"><input value="${r.name}" oninput="IMP[${k}].name=clean(this.value)"></div>${r.dup?'<div class="mu" style="margin:4px 0 0 32px">⚠️ มีชื่อนี้อยู่แล้ว</div>':''}${r.cw?`<div class="mu" style="margin:4px 0 0 32px;color:var(--rd,#dc2626)">⚠️ ${r.cw}</div>`:''}
  <div class="row" style="margin-top:6px"><select style="flex:1" onchange="IMP[${k}].cat=this.value">${co(r.cat)}</select><input placeholder="หน่วย" value="${r.unit}" style="width:92px" oninput="IMP[${k}].unit=clean(this.value)"></div>
- <div class="row" style="margin-top:6px"><input placeholder="รหัส (อัตโนมัติ)" value="${r.code}" oninput="IMP[${k}].code=clean(this.value).toUpperCase()"><input type="number" inputmode="numeric" placeholder="Min" value="${r.min}" style="width:76px" oninput="IMP[${k}].min=this.value"><input type="number" inputmode="numeric" placeholder="Max" value="${r.max}" style="width:76px" oninput="IMP[${k}].max=this.value"></div></div>`).join('')}
+ <div class="row" style="margin-top:6px"><input placeholder="${r.auto?'อัตโนมัติ '+r.auto:'รหัส'}" value="${r.code}" ${r.cw?'style="border-color:var(--rd,#dc2626)"':''} onchange="IMP[${k}].code=clean(this.value).replace(/\s+/g,'').toUpperCase();IMP[${k}].sci=false;impCodes();impShow('${src}')"><input type="number" inputmode="numeric" placeholder="Min" value="${r.min}" style="width:76px" oninput="IMP[${k}].min=this.value"><input type="number" inputmode="numeric" placeholder="Max" value="${r.max}" style="width:76px" oninput="IMP[${k}].max=this.value"></div></div>`).join('')}
  <button class="btn w" id="impb" onclick="impSave()"></button>`);impCnt()}
 function impCnt(){const n=IMP.filter(r=>r.on).length,b=$('#impb');if(b){b.textContent=`➕ เพิ่ม ${n} รายการ`;b.disabled=!n}}
 function impSave(){
  const used=new Set(S.items.concat(S.old).map(i=>i.code));let n=0,seq=1,tag=Date.now().toString(36).slice(-4).toUpperCase(),nid=Math.max(0,...S.items.concat(S.old).map(i=>i.id))+1,last='';
  for(const r of IMP){if(!r.on||r.name.length<2)continue;
-  let c=r.code;if(!c||used.has(c)){do{c='IMP-'+tag+'-'+String(seq++).padStart(2,'0')}while(used.has(c))}used.add(c);
+  let c=r.code;if(!c||used.has(c)||r.sci){c=nextCode(used,0)}used.add(c);
   let mn=+r.min,mx=+r.max;if(!(mn>=0)||r.min==='')mn=10;if(!(mx>0)||r.max==='')mx=Math.max(40,mn);if(mx<mn)mx=mn;
   const q=Math.max(0,+r.qty||0);
-  S.items.push({id:nid,code:c,name:r.name,cat:r.cat,unit:r.unit||'หน่วย',max:mx,min:mn,track:false,mt:Date.now(),b:q?[B('-',null,q)]:[]});if(q)S.logs.unshift({t:D(0),ty:'ปรับยอด',id:nid,q,up:true,bal:q,by:S.user});nid++;last=r.cat;n++}
+  S.items.push({id:nid,code:c,cid:syId(),name:r.name,cat:r.cat,unit:r.unit||'หน่วย',max:mx,min:mn,track:false,mt:Date.now(),b:q?[B('-',null,q)]:[]});if(q)S.logs.unshift({t:D(0),ty:'ปรับยอด',id:nid,q,up:true,bal:q,by:S.user});nid++;last=r.cat;n++}
  if(!n)return toast('ยังไม่ได้เลือกรายการ');
  MC=last||MC;closeSh();render();toast(`เพิ่ม ${n} รายการเข้าหมวดแล้ว ✓`)}
 async function impFile(inp){
@@ -439,11 +459,11 @@ async function impFile(inp){
  try{let txt;
   if(/\.xlsx?$/i.test(f.name)){
    if(!window.XLSX)await loadJS('https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js');
-   const wb=XLSX.read(await f.arrayBuffer());txt=XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]],{FS:'\t'})}
+   const wb=XLSX.read(await f.arrayBuffer());txt=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''}).map(r=>r.map(v=>typeof v==='number'?(Number.isInteger(v)?v.toFixed(0):String(v)):String(v).replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n')}
   else{const buf=await f.arrayBuffer();txt=new TextDecoder('utf-8').decode(buf);if(txt.includes('\uFFFD')){try{txt=new TextDecoder('windows-874').decode(buf)}catch(e){}}txt=txt.replace(/^\uFEFF/,'')}
   impOpen(impParse(txt,false),'ไฟล์ '+clean(f.name))
  }catch(e){toast('อ่านไฟล์ไม่สำเร็จ (Excel ต้องต่อเน็ตครั้งแรก) ลองบันทึกเป็น CSV')}}
-function impPrep(f){return new Promise((ok,no)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const m=1800,k=Math.min(1,m/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c)};im.onerror=()=>no(new Error('img'));im.src=u})}
+function impPrep(f){return new Promise((ok,no)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{const m=1800,k=Math.min(1,m/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const g=c.getContext('2d');g.filter='grayscale(1) contrast(1.35)';g.drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c)};im.onerror=()=>no(new Error('img'));im.src=u})}
 async function impImg(inp){
  const f=inp.files&&inp.files[0];inp.value='';if(!f)return;
  if(!navigator.onLine)return toast('อ่านข้อความจากรูปต้องต่ออินเทอร์เน็ต');
@@ -451,7 +471,8 @@ async function impImg(inp){
  try{
   if(!window.Tesseract)await loadJS('https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js');
   const cv=await impPrep(f);
-  const r=await Tesseract.recognize(cv,'tha+eng',{logger:m=>{const b=$('#ocb');if(b&&m.progress!=null){b.style.width=Math.max(4,Math.round(m.progress*100))+'%';const t=$('#oct');if(t)t.textContent=m.status==='recognizing text'?'กำลังอ่านข้อความ '+Math.round(m.progress*100)+'%':'กำลังโหลดข้อมูล…'}}});
+  const wk=await Tesseract.createWorker('tha+eng',1,{logger:m=>{const b=$('#ocb');if(b&&m.progress!=null){b.style.width=Math.max(4,Math.round(m.progress*100))+'%';const t=$('#oct');if(t)t.textContent=m.status==='recognizing text'?'กำลังอ่านข้อความ '+Math.round(m.progress*100)+'%':'กำลังโหลดข้อมูล…'}}});
+  await wk.setParameters({tessedit_pageseg_mode:'6'});const r=await wk.recognize(cv);await wk.terminate();
   impOpen(impParse(r.data.text||'',true),'รูปภาพ')
  }catch(e){closeSh();toast('อ่านรูปไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่')}}
 function impSample(){
@@ -502,19 +523,24 @@ function clrDo(){
 /* --- ทำงานร่วมกัน 2 คน: ส่ง/รับไฟล์อัพเดท แล้วผสานแบบไม่ซ้ำ --- */
 async function syExport(){
  const o={app:'ward-stock',kind:'sync',v:1,t:new Date().toISOString(),by:S.user,cats:S.cats,
-  items:S.items.map(i=>({code:i.code,name:i.name,cat:i.cat,unit:i.unit,min:i.min,max:i.max,track:!!i.track,mt:i.mt||0})),
+  items:S.items.map(i=>({code:i.code,cid:i.cid||'',name:i.name,cat:i.cat,unit:i.unit,min:i.min,max:i.max,track:!!i.track,mt:i.mt||0})),
   dels:S.old.filter(x=>x.del).map(x=>({code:x.code,mt:x.del})),logs:S.logs.filter(l=>l.uid&&!l.g)};
  const r=await syShare(JSON.stringify(o),'wardstock-update-'+nowTag()+'.json','application/json','ไฟล์อัพเดทพัสดุวอร์ด');
  if(r==='cancel')return;pwLS.s('ws_lastsend',Date.now());if(T==='manage')render();toast(r==='share'?'ส่งไฟล์อัพเดทแล้ว ✓':'ดาวน์โหลดไฟล์อัพเดทแล้ว ส่งให้เพื่อนร่วมงานได้เลย ✓')}
 let SYP=null;
 function syPlan(o){
- const P={cats:[],items:[],edits:[],dels:[],logs:[],dupe:0,skip:0,by:clean(o.by||'')};
- const bc=new Map(S.items.map(i=>[i.code,i]));
+ const P={cats:[],items:[],edits:[],dels:[],logs:[],dupe:0,skip:0,fix:0,by:clean(o.by||'')};
+ const bc=new Map(S.items.map(i=>[i.code,i])),bd=new Map(S.items.filter(i=>i.cid).map(i=>[i.cid,i])),rm={},taken=new Set([...bc.keys(),...S.old.map(i=>i.code)]);
  (o.cats||[]).forEach(c=>{if(c&&c.n&&!S.cats.some(x=>x.n===c.n))P.cats.push(c)});
- (o.items||[]).forEach(x=>{if(!x||!x.code)return;const m=bc.get(x.code);if(!m)P.items.push(x);else if((x.mt||0)>(m.mt||0)&&['name','cat','unit','min','max'].some(k=>m[k]!==x[k]))P.edits.push({m,x})});
- (o.dels||[]).forEach(d=>{const m=bc.get(d.code);if(m&&(d.mt||0)>(m.mt||0))P.dels.push({m,mt:d.mt})});
+ (o.items||[]).forEach(x=>{if(!x||!x.code)return;
+  let m=(x.cid&&bd.get(x.cid))||bc.get(x.code);
+  if(m&&x.cid&&m.cid&&x.cid!==m.cid)m=null;           /* รหัสชนกันแต่เป็นคนละรายการ */
+  if(!m){let c=x.code;if(bc.has(c)||taken.has(c)){c=nextCode(taken,0);rm[x.code]=c;P.fix++}taken.add(c);P.items.push({...x,code:c});return}
+  if(m.code!==x.code)rm[x.code]=m.code;
+  if((x.mt||0)>(m.mt||0)&&['name','cat','unit','min','max'].some(k=>m[k]!==x[k]))P.edits.push({m,x})});
+ (o.dels||[]).forEach(d=>{const m=bc.get(rm[d.code]||d.code);if(m&&(d.mt||0)>(m.mt||0))P.dels.push({m,mt:d.mt})});
  const have=new Set(S.logs.map(l=>l.uid)),codes=new Set([...bc.keys(),...P.items.map(x=>x.code)]);
- (o.logs||[]).forEach(l=>{if(!l||!l.uid)return;if(have.has(l.uid)){P.dupe++;return}if(l.g||typeof l.d!=='number'||!l.c||!codes.has(l.c)||P.dels.some(d=>d.m.code===l.c)){P.skip++;return}P.logs.push(l)});
+ (o.logs||[]).forEach(l0=>{const l=l0&&{...l0,c:rm[l0.c]||l0.c};if(!l||!l.uid)return;if(have.has(l.uid)){P.dupe++;return}if(l.g||typeof l.d!=='number'||!l.c||!codes.has(l.c)||P.dels.some(d=>d.m.code===l.c)){P.skip++;return}P.logs.push(l)});
  return P}
 async function syImport(inp){
  const o=await readJSON(inp);if(!o)return;
@@ -523,7 +549,7 @@ async function syImport(inp){
  const c=ty=>P.logs.filter(l=>l.ty===ty).length;
  if(!P.logs.length&&!P.items.length&&!P.edits.length&&!P.dels.length&&!P.cats.length)return sheet(`<h2>✅ ข้อมูลตรงกันแล้ว</h2><p class="mu">ไม่มีอะไรใหม่ในไฟล์นี้ (ธุรกรรมที่มีอยู่แล้ว ${P.dupe} รายการ)</p><button class="btn w" onclick="closeSh()">ตกลง</button>`);
  sheet(`<h2>🤝 ผสานข้อมูล${P.by?' จาก '+escH(P.by):''}</h2><p class="mu">ไฟล์ส่งเมื่อ ${fd(o.t)} · ตรวจสรุปก่อนผสาน (ข้อมูลที่ซ้ำกันจะถูกข้ามเอง)</p>
- <div class="card">${[['🧾','ธุรกรรมใหม่',P.logs.length],['✂️','ตัดสต๊อก',c('ตัดสต๊อก')],['📥','รับเข้า',c('รับเข้า')],['🔧','ปรับยอด/เช็คสต๊อก',c('ปรับยอด')+c('เช็คสต๊อก')],['🆕','รายการพัสดุใหม่',P.items.length],['✏️','รายการที่ถูกแก้ไข',P.edits.length],['🗑️','รายการที่ถูกลบ',P.dels.length],['⏭️','มีอยู่แล้ว (ข้าม)',P.dupe]].filter(r=>r[2]||r[1]==='ธุรกรรมใหม่').map(r=>`<div class="row" style="justify-content:space-between;padding:3px 0"><span>${r[0]} ${r[1]}</span><b>${r[2]}</b></div>`).join('')}</div>
+ <div class="card">${[['🧾','ธุรกรรมใหม่',P.logs.length],['✂️','ตัดสต๊อก',c('ตัดสต๊อก')],['📥','รับเข้า',c('รับเข้า')],['🔧','ปรับยอด/เช็คสต๊อก',c('ปรับยอด')+c('เช็คสต๊อก')],['🆕','รายการพัสดุใหม่',P.items.length],['✏️','รายการที่ถูกแก้ไข',P.edits.length],['🗑️','รายการที่ถูกลบ',P.dels.length],['🔢','รหัสชนกัน (ออกรหัสใหม่ให้)',P.fix],['⏭️','มีอยู่แล้ว (ข้าม)',P.dupe]].filter(r=>r[2]||r[1]==='ธุรกรรมใหม่').map(r=>`<div class="row" style="justify-content:space-between;padding:3px 0"><span>${r[0]} ${r[1]}</span><b>${r[2]}</b></div>`).join('')}</div>
  ${P.items.length?`<div class="mu" style="margin-bottom:10px">รายการใหม่: ${P.items.slice(0,6).map(x=>escH(clean(x.name))).join(', ')}${P.items.length>6?' …':''}</div>`:''}
  <div class="row"><button class="btn s" style="flex:1" onclick="closeSh()">ยกเลิก</button><button class="btn" style="flex:1" onclick="syApply()">ผสานข้อมูล</button></div>`)}
 function syApply(){
@@ -532,7 +558,7 @@ function syApply(){
  let nid=Math.max(0,...S.items.concat(S.old).map(i=>i.id))+1;
  const addCat=(n,num,ico)=>{if(!S.cats.some(c=>c.n===n))S.cats.push({n,num:num??Math.max(0,...S.cats.map(c=>c.num))+1,ico:ico||'📦'})};
  P.cats.forEach(c=>addCat(clean(c.n),+c.num,clean(c.ico)));
- P.items.forEach(x=>{addCat(clean(x.cat));S.items.push({id:nid++,code:clean(x.code).toUpperCase(),name:clean(x.name),cat:clean(x.cat),unit:clean(x.unit)||'หน่วย',max:+x.max||0,min:+x.min||0,track:!!x.track,mt:x.mt||0,b:[]})});
+ P.items.forEach(x=>{addCat(clean(x.cat));S.items.push({id:nid++,code:clean(x.code).toUpperCase(),cid:x.cid||syId(),name:clean(x.name),cat:clean(x.cat),unit:clean(x.unit)||'หน่วย',max:+x.max||0,min:+x.min||0,track:!!x.track,mt:x.mt||0,b:[]})});
  S.cats.sort((a,b)=>a.num-b.num);
  P.edits.forEach(({m,x})=>{addCat(clean(x.cat));Object.assign(m,{name:clean(x.name),cat:clean(x.cat),unit:clean(x.unit)||m.unit,min:+x.min||0,max:+x.max||0,track:!!x.track,mt:x.mt})});
  P.dels.forEach(({m,mt})=>{m.del=mt;S.items=S.items.filter(i=>i!==m);S.old.push(m);delete S.cart[m.id]});
@@ -586,7 +612,7 @@ function repPdf(){
  window.onafterprint=()=>{$('#prt').innerHTML=''};setTimeout(()=>window.print(),150);toast('เลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์')}
 
 /* ===== PWA: ติดตั้งลงหน้าจอหลัก + แจ้งเตือนอัพเดทออนไลน์ ===== */
-const APP_VER='1.5.0';
+const APP_VER='1.5.1';
 let PW={dip:null,reg:null,upd:false,reload:false};
 const pwLS={g:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const pwStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
