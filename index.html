@@ -200,6 +200,7 @@ button,.cat,.rc,.chip{touch-action:manipulation;-webkit-tap-highlight-color:tran
 <input type="file" id="fBk" accept=".json,application/json" hidden onchange="bkRestore(this)">
 <input type="file" id="fSy" accept=".json,application/json" hidden onchange="syImport(this)">
 <div id="prt"></div>
+<input type="file" id="fXl" accept=".xlsx" multiple hidden onchange="xlPick(this)">
 <input type="file" id="fFile" accept=".csv,.tsv,.txt,.xlsx,.xls,text/plain,text/csv" hidden onchange="impFile(this)">
 <input type="file" id="fImg" accept="image/*" hidden onchange="impImg(this)">
 <input type="file" id="fCam" accept="image/*" capture="environment" hidden onchange="impImg(this)">
@@ -382,6 +383,7 @@ function months(){const m=[...new Set(S.logs.map(l=>l.t.slice(0,7)).concat(D(0).
 function vRep(){const ms=months();if(!MON)MON=ms[0];const L=S.logs.filter(l=>l.t.slice(0,7)===MON);
  const use={};L.filter(l=>l.ty==='ตัดสต๊อก').forEach(l=>use[l.id]=(use[l.id]||0)+l.q);const top=Object.entries(use).sort((a,b)=>b[1]-a[1]),mx=top[0]?top[0][1]:1;
  return `<div class="row"><select onchange="MON=this.value;render()">${ms.map(m=>`<option ${m===MON?'selected':''}>${m}</option>`).join('')}</select><button class="btn" style="white-space:nowrap" onclick="sumTxt()">สรุปส่งหัวหน้า</button></div>
+  <button class="btn w" style="margin:10px 0 0" onclick="xlOpen()">📤 ส่งออก Excel ให้หัวหน้า 7ส (2 ไฟล์ตามแบบเดิม)</button>
   <div class="row" style="margin:10px 0 4px"><button class="btn s" style="flex:1" onclick="repXlsx()">📊 ส่งออก Excel</button><button class="btn s" style="flex:1" onclick="repPdf()">📄 ส่งออก PDF</button></div>
  <h3>ยอดใช้ประจำเดือน</h3>${top.map(([id,q])=>`<div style="margin-bottom:8px"><div class="row" style="justify-content:space-between"><span>${it(id).name}</span><b>${q} ${it(id).unit}</b></div><div class="bar"><i style="width:${q/mx*100}%"></i></div></div>`).join('')||'<p class="mu">เดือนนี้ยังไม่มีการตัดสต๊อก</p>'}
  <h3>ประวัติตัดสต๊อกและรับเข้า</h3>${L.map(l=>`<div class="card row" style="justify-content:space-between;padding:8px 12px"><div><b>${it(l.id).name}</b><div class="mu">${fd(l.t)} · ${l.by}</div></div><div style="text-align:right"><span class="tag ${l.ty==='รับเข้า'?'t-g':l.ty==='เบิก'?'t-a':'t-r'}">${l.ty}</span><div><b>${l.q}</b> ${it(l.id).unit}</div></div></div>`).join('')||'<p class="mu">ไม่มีประวัติ</p>'}
@@ -391,7 +393,7 @@ let MC='ทั้งหมด',DEL=0;
 const EMO=['📄','🧹','🗂️','🔬','💊','⚗️','🩺','🩸','🖨️','🧴','🧤','🧻','🛏️','🧪','📦','🩹'];
 const clean=s=>(s||'').replace(/[\x27\x22<>&\x60$\\]/g,'').trim();
 function vManage(){const l=S.items.filter(i=>MC==='ทั้งหมด'||i.cat===MC);
- return `<div class="tg">${pwaCard()}${bkCard()}${lineCard()}</div><div class="row" style="justify-content:space-between"><h2 style="margin:0">หมวดหมู่ (${S.cats.length})</h2><button class="btn" onclick="editCat(-1)">+ เพิ่มหมวด</button></div>
+ return `<div class="tg">${pwaCard()}${xlCard()}${bkCard()}${lineCard()}</div><div class="row" style="justify-content:space-between"><h2 style="margin:0">หมวดหมู่ (${S.cats.length})</h2><button class="btn" onclick="editCat(-1)">+ เพิ่มหมวด</button></div>
  <div style="margin-top:10px">${S.cats.map((c,k)=>`<div class="card row" onclick="editCat(${k})" style="cursor:pointer"><span style="font-size:26px">${c.ico}</span><div style="flex:1"><b>${c.num}. ${c.n}</b><div class="mu">${S.items.filter(i=>i.cat===c.n).length} รายการ</div></div><span class="mu">แก้ไข ›</span></div>`).join('')}</div>
  <div class="row" style="justify-content:space-between;margin-top:18px"><h2 style="margin:0">รายการพัสดุ</h2><button class="btn" onclick="editItem(0)">+ เพิ่มรายการ</button></div>
   <div class="row" style="margin-top:10px">${[['📄','จากไฟล์',"$('#fFile').click()"],['🖼️','จากรูปภาพ',"$('#fImg').click()"],['📷','ถ่ายด้วยกล้อง',"$('#fCam').click()"]].map(([e,l,f])=>`<button class="btn s" style="flex:1;line-height:1.3;padding:8px 4px" onclick="${f}"><span style="font-size:24px">${e}</span><br><small>${l}</small></button>`).join('')}</div>
@@ -672,6 +674,173 @@ function repPdf(){
  $('#prt').innerHTML=`<h1>🏥 รายงานพัสดุ RAASU · หอผู้ป่วยโรคหลอดเลือดสมอง</h1><div>ประจำเดือน ${escH(d.mo)} · ผู้จัดทำ ${escH(S.user)} · ออกรายงาน ${fd(D(0))}</div>${d.sheets.map(tb).join('')}`;
  window.onafterprint=()=>{$('#prt').innerHTML=''};setTimeout(()=>window.print(),150);toast('เลือก "บันทึกเป็น PDF" ในหน้าต่างพิมพ์')}
 
+/* --- Excel ตามแบบไฟล์หัวหน้า 7ส: ส่งออก 2 ไฟล์ (① พัสดุ ② เวชภัณฑ์) และนำเข้าจากไฟล์จริง --- */
+const THM=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
+const XL={sup:{n:'พัสดุ',f:'tpl-sup.xlsx',cc:1,uc:5,mn:6,mx:7,L0:8,nb:8,tot:32,r0:4,nr:181,mo:'H1',yr:['K1','A2']},
+ med:{n:'เวชภัณฑ์',f:'tpl-med.xlsx',cc:2,uc:6,mn:7,mx:8,L0:9,nb:9,tot:36,r0:4,nr:206,mo:'K1',yr:['N1']}};
+const XCAT=[['วัสดุสำนักงาน','สำนักงาน'],['วิทย์การแพทย์','วิทยาศาสตร์'],['ห้องยา Robot','ห้องยาโรบอคค์'],['สารสนเทศ','สารสนเทศ']];
+const CL=n=>{let s='';while(n>0){s=String.fromCharCode(65+(n-1)%26)+s;n=Math.floor((n-1)/26)}return s};
+const CN=a=>a.split('').reduce((n,c)=>n*26+c.charCodeAt(0)-64,0);
+const xlRC=a=>[CN(a.replace(/\d+/,'')),+a.replace(/\D/g,'')];
+const xlKey=s=>clean(String(s==null?'':s).trim()).toUpperCase();
+const xlThai=d=>{const p=d.split('-');return p[2]+'/'+p[1]+'/'+(+p[0]+543)};
+const xlLib=async()=>{if(!window.JSZip)await loadJS('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js')};
+const xlP=s=>new DOMParser().parseFromString(s,'application/xml');
+const xlTxt=n=>[...n.getElementsByTagName('t')].map(t=>t.textContent).join('');
+const xlNum=v=>typeof v==='number'?v:(v!=null&&v!==''&&isFinite(+v)?+v:null);
+const XMIME='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+async function xlZip(buf){
+ const z=await JSZip.loadAsync(buf),g=async p=>{const f=z.file(p);return f?xlP(await f.async('string')):null};
+ const sd=await g('xl/sharedStrings.xml'),sst=sd?[...sd.getElementsByTagName('si')].map(xlTxt):[];
+ const wb=await g('xl/workbook.xml'),rl=await g('xl/_rels/workbook.xml.rels'),rel={};
+ [...rl.getElementsByTagName('Relationship')].forEach(r=>rel[r.getAttribute('Id')]=r.getAttribute('Target'));
+ const sheets=[...wb.getElementsByTagName('sheet')].map(s=>{let t=rel[s.getAttribute('r:id')]||'';t=t[0]==='/'?t.slice(1):'xl/'+t;return{n:s.getAttribute('name'),p:t}});
+ return{z,sst,sheets,g}}
+function xlGrid(d,sst){
+ const rows={};
+ for(const rw of d.getElementsByTagName('row')){
+  const o={h:rw.getAttribute('hidden')==='1'||rw.getAttribute('hidden')==='true',c:{}};
+  for(const c of rw.getElementsByTagName('c')){
+   const v=c.getElementsByTagName('v')[0],t=c.getAttribute('t');let x=null;
+   if(t==='inlineStr')x=xlTxt(c);
+   else if(v)x=t==='s'?sst[+v.textContent]:t==='str'?v.textContent:(t==='e'||t==='b')?null:+v.textContent;
+   if(x!=null&&!(typeof x==='string'&&!x.trim()))o.c[CN(c.getAttribute('r').replace(/\d+/,''))]=x}
+  rows[+rw.getAttribute('r')]=o}
+ return rows}
+/* อ่านรายการจากชีต (ยอดคงเหลือ = ช่อง เหลือ ล่าสุดของแต่ละรายการ โดยคอลัมน์ซ้ายสุดคือวันที่ใหม่สุด) */
+function xlItems(kind,rows){
+ const c=XL[kind],out=[],cats=[],seen=new Set();let cat='',hid=0,dup=0;
+ const L=Math.max(0,...Object.keys(rows).map(Number)),sv=(a,b)=>String(a==null?'':a).replace(/\s+/g,' ').trim();
+ const cn=t=>{const n=(kind==='sup'?sv(t).replace(/^\d+\s*ค\./,''):sv(t).replace('เบิกคืนจากการสั่งเวชภัณฑ์ผู้ป่วย','')).trim(),a=XCAT.find(z=>n.startsWith(z[0]));return clean(a?a[1]:n)};
+ if(kind==='sup'&&rows[3]&&rows[3].c[2]){cat=cn(rows[3].c[2]);if(cat)cats.push(cat)}
+ for(let r=c.r0;r<=L;r++){const o=rows[r];if(!o)continue;const x=o.c,nm=sv(x[c.cc+1]);
+  if(nm==='ชื่อและรหัสบุคคลผู้เบิก'||nm==='ผู้ตรวจสอบ'||sv(x[c.cc])==='ผู้ตรวจสอบ')break;
+  const head=kind==='sup'?(x[1]==null&&x[2]!=null&&[3,4,5,6,7].every(k=>x[k]==null)):(x[1]!=null&&x[2]==null&&x[3]!=null);
+  if(head){const n=cn(kind==='sup'?x[2]:x[3]);if(n){cat=n;if(!cats.includes(n))cats.push(n)}continue}
+  const code=xlKey(x[c.cc]),name=clean(nm);
+  if(!code||!name||!cat)continue;
+  if(o.h){hid++;continue}
+  if(seen.has(code)){dup++;continue}seen.add(code);
+  let q=0;for(let k=0;k<c.nb;k++){const v=xlNum(x[c.L0+3*k]);if(v!=null){q=v;break}}
+  let mn=xlNum(x[c.mn]),mx=xlNum(x[c.mx]);mn=mn>0?mn:0;mx=mx>0?mx:0;if(mx<mn)mx=mn;
+  out.push({code,name,cat,unit:clean(sv(x[c.uc]))||'หน่วย',min:mn,max:mx,q:Math.max(0,q)})}
+ return{items:out,cats:cats.filter(n=>out.some(i=>i.cat===n)),hid,dup}}
+/* ---------- นำเข้า ---------- */
+let XI=[];
+async function xlPick(inp){
+ const fs=[...inp.files];inp.value='';if(!fs.length)return;
+ try{toast('กำลังอ่านไฟล์ Excel…');await xlLib();XI=[];
+  for(const f of fs){
+   const o=await xlZip(await f.arrayBuffer()),s0=o.sheets[0];if(!s0)continue;
+   s0.rows=xlGrid(await o.g(s0.p),o.sst);const x=(s0.rows[3]||{c:{}}).c;
+   const kind=String(x[1]||'').trim()==='รหัสเบิก'?'sup':String(x[2]||'').trim()==='Code'?'med':null;
+   if(!kind){toast('ไฟล์ '+f.name+' ไม่ใช่รูปแบบไฟล์ 7ส ที่รองรับ');continue}
+   XI.push({o,kind,fname:f.name,sheets:o.sheets,sel:0})}
+  if(!XI.length)return;
+  for(const f of XI)await xlLoad(f);
+  xlImpShow()
+ }catch(e){toast('อ่านไฟล์ Excel ไม่ได้ (ต้องต่อเน็ตครั้งแรกเพื่อโหลดตัวอ่านไฟล์)')}}
+async function xlLoad(f){const s=f.sheets[f.sel];if(!s.rows)s.rows=xlGrid(await f.o.g(s.p),f.o.sst);f.P=xlItems(f.kind,s.rows)}
+async function xlSel(k,j){XI[k].sel=+j;await xlLoad(XI[k]);xlImpShow()}
+function xlImpShow(){
+ sheet(`<h2>📥 นำเข้าจาก Excel หัวหน้า 7ส</h2>${XI.map((f,k)=>{const P=f.P;return `<div class="card"><b>${f.kind==='sup'?'① พัสดุ':'② เวชภัณฑ์'}</b> <span class="mu">${escH(f.fname)}</span>
+ <label class="mu" style="display:block;margin-top:8px">ชีต (เดือน) ที่ใช้ดึงข้อมูล</label><select onchange="xlSel(${k},this.value)">${f.sheets.map((s,j)=>`<option value="${j}" ${j===f.sel?'selected':''}>${escH(s.n)}</option>`).join('')}</select>
+ <div class="mu" style="margin-top:8px">พบ ${P.items.length} รายการ · ${P.cats.length} หมวด · มียอดคงเหลือ ${P.items.filter(r=>r.q>0).length} รายการ${P.hid?` · ข้ามแถวที่ซ่อนไว้ ${P.hid}`:''}${P.dup?` · ข้ามรหัสซ้ำ ${P.dup}`:''}</div></div>`}).join('')}
+ <div class="card"><b>ยอดคงเหลือ</b>
+ <label class="row" style="margin-top:8px"><input type="radio" name="xs" value="new" checked style="width:auto"><span>ใส่ยอดเฉพาะรายการใหม่ (รายการเดิมไม่แตะยอด)</span></label>
+ <label class="row" style="margin-top:8px"><input type="radio" name="xs" value="all" style="width:auto"><span>ตั้งยอดทุกรายการตามไฟล์ (บันทึกเป็นปรับยอด)</span></label></div>
+ <p class="mu">รหัสที่มีอยู่แล้วจะอัปเดตชื่อ หน่วย Min Max และหมวดตามไฟล์ · หมวดที่ยังไม่มีจะสร้างให้อัตโนมัติ</p>
+ <button class="btn w" onclick="xlImpApply()">➕ นำเข้าข้อมูล</button>`)}
+function xlImpApply(){
+ const mode=(document.querySelector('input[name=xs]:checked')||{}).value||'new';
+ let nn=0,nu=0,ns=0,nid=Math.max(0,...S.items.concat(S.old).map(i=>i.id))+1;
+ XI.forEach(f=>{
+  f.P.cats.forEach(n=>{if(!S.cats.some(c=>c.n===n))S.cats.push({n,num:Math.max(0,...S.cats.map(c=>+c.num||0))+1,ico:f.kind==='med'?'🩹':'📦'})});
+  f.P.items.forEach(r=>{
+   let i=S.items.find(x=>x.code===r.code);const nw=!i;
+   if(nw){i={id:nid++,code:r.code,cid:syId(),track:false,b:[]};S.items.push(i);nn++}else nu++;
+   Object.assign(i,{name:r.name,cat:r.cat,unit:r.unit,min:r.min,max:r.max,mt:Date.now()});
+   if(nw||mode==='all'){const d=r.q-stock(i);if(d){addTo(i,d);S.logs.unshift({t:D(0),ty:'ปรับยอด',id:i.id,q:Math.abs(d),up:d>0,bal:stock(i),by:S.user});ns++}}})});
+ syncCats();closeSh();MC='ทั้งหมด';render();toast(`นำเข้าแล้ว ✓ ใหม่ ${nn} · อัปเดต ${nu}${ns?` · ตั้งยอด ${ns}`:''}`)}
+/* ---------- ส่งออก ---------- */
+let XM='',XDS=[],XO=null;
+const xlMonths=()=>{const s=new Set(months()),t=new Date();for(let k=0;k<6;k++){const d=new Date(t.getFullYear(),t.getMonth()-k,1);s.add(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'))}return[...s].sort().reverse()};
+const xlEnd=mo=>mo+'-'+String(new Date(+mo.slice(0,4),+mo.slice(5),0).getDate()).padStart(2,'0');
+function xlDef(mo){
+ const ck=[...new Set(S.logs.filter(l=>l.t.slice(0,7)===mo&&l.ty==='เช็คสต๊อก').map(l=>l.t))].sort().reverse().slice(0,8);
+ if(ck.length)return ck;const t=D(0);return[t.slice(0,7)===mo?t:xlEnd(mo)]}
+function xlOpen(){
+ if(!XM)XM=MON||D(0).slice(0,7);if(!XDS.length)XDS=xlDef(XM);
+ const dflt=XM===D(0).slice(0,7)?D(0):xlEnd(XM);
+ sheet(`<h2>📤 ส่งออก Excel ให้หัวหน้า 7ส</h2>
+ <p class="mu">สร้าง 2 ไฟล์ตามแบบเดิมของหัวหน้า 7ส (① พัสดุ ② เวชภัณฑ์) ไม่เปลี่ยนรูปแบบ ใส่เฉพาะข้อมูลจากแอพ</p>
+ <label class="mu">เดือน</label><select onchange="xlMon(this.value)">${xlMonths().map(v=>`<option value="${v}" ${v===XM?'selected':''}>${THM[+v.slice(5)-1]} ${+v.slice(0,4)+543}</option>`).join('')}</select>
+ <label class="mu" style="display:block;margin-top:12px">วันที่นับสต๊อก (1 วัน = 1 คอลัมน์ในไฟล์ · สูงสุด 8 วัน)</label>
+ <div class="chips" style="flex-wrap:wrap;margin-top:6px">${XDS.map(d=>`<button class="chip on" onclick="xlDel('${d}')">${fd(d)} ✕</button>`).join('')||'<span class="mu">ยังไม่มีวันที่</span>'}</div>
+ <div class="row"><input id="xd" type="date" value="${dflt}" min="${XM}-01" max="${xlEnd(XM)}"><button class="btn s" style="white-space:nowrap" onclick="xlAdd()">+ เพิ่มวัน</button></div>
+ <div class="mu" style="margin:10px 2px;line-height:1.6">เหลือ = ยอดคงเหลือสิ้นวันที่นับ<br>เบิก = Max − เหลือ (สูตรในไฟล์คำนวณเอง)<br>เบิกจริง = ยอดรับเข้าหลังวันนับ จนถึงวันนับครั้งถัดไป<br>วันที่นับเริ่มต้น = วันที่ใช้ "เช็คสต๊อก" ในเดือนนั้น</div>
+ <button class="btn w" onclick="xlRun()">📤 สร้างและแชร์ 2 ไฟล์</button>`)}
+function xlMon(v){XM=v;XDS=xlDef(v);xlOpen()}
+function xlDel(d){XDS=XDS.filter(x=>x!==d);xlOpen()}
+function xlAdd(){const d=$('#xd').value;if(!d||d.slice(0,7)!==XM)return toast('เลือกวันที่ในเดือนที่เลือก');
+ if(XDS.includes(d))return toast('มีวันที่นี้แล้ว');if(XDS.length>=8)return toast('เพิ่มได้สูงสุด 8 วัน');XDS=[...XDS,d].sort().reverse();xlOpen()}
+const xlDl=l=>l.d!=null?l.d:l.ty==='ตัดสต๊อก'?-l.q:l.ty==='รับเข้า'?l.q:l.ty==='ปรับยอด'?(l.up?l.q:-l.q):0;
+function xlCalc(ds){
+ const by={},rd=v=>Math.round(v*100)/100;S.logs.forEach(l=>{(by[l.id]=by[l.id]||[]).push(l)});
+ return i=>{const L=by[i.id]||[],cur=stock(i);
+  return ds.map((d,j)=>{const hi=j?ds[j-1]:'9999-12-31';let s=cur,a=0;
+   L.forEach(l=>{if(l.t>d)s-=xlDl(l);if(l.ty==='รับเข้า'&&l.t>d&&l.t<=hi)a+=l.q});
+   return[Math.max(0,rd(s)),rd(a)]})}}
+async function xlBuild(k,mo,ds){
+ const c=XL[k];await xlLib();
+ const rs=await fetch('./'+c.f);if(!rs.ok)throw new Error('tpl');
+ const o=await xlZip(await rs.arrayBuffer()),sp=o.sheets[0].p,doc=await o.g(sp),rows={},NS=doc.documentElement.namespaceURI;
+ for(const rw of doc.getElementsByTagName('row'))rows[+rw.getAttribute('r')]=rw;
+ const find=(col,r,mk)=>{const rw=rows[r];if(!rw)return null;
+  for(const e of rw.childNodes){if(e.nodeType!==1)continue;const n=CN(e.getAttribute('r').replace(/\d+/,''));if(n===col)return e;
+   if(n>col){if(!mk)return null;const x=doc.createElementNS(NS,'c');x.setAttribute('r',CL(col)+r);rw.insertBefore(x,e);return x}}
+  if(!mk)return null;const x=doc.createElementNS(NS,'c');x.setAttribute('r',CL(col)+r);rw.appendChild(x);return x};
+ const drop=e=>{[...e.childNodes].forEach(n=>{if(n.nodeName==='v'||n.nodeName==='is')e.removeChild(n)});e.removeAttribute('t')};
+ const mkv=(e,t)=>{const v=doc.createElementNS(NS,'v');v.textContent=t;e.appendChild(v)};
+ const hasF=e=>[...e.childNodes].some(n=>n.nodeName==='f');
+ const setN=(e,n)=>{drop(e);mkv(e,String(n))};
+ const setS=(e,s)=>{drop(e);e.setAttribute('t','inlineStr');const i=doc.createElementNS(NS,'is'),t=doc.createElementNS(NS,'t');t.textContent=s;i.appendChild(t);e.appendChild(i)};
+ const rowOf={};
+ for(let r=c.r0;r<c.nr;r++){const e=find(c.cc,r);if(!e)continue;const v=e.getElementsByTagName('v')[0];
+  const s=xlKey(v?(e.getAttribute('t')==='s'?o.sst[+v.textContent]:v.textContent):'');if(s&&!(s in rowOf))rowOf[s]=r}
+ const calc=xlCalc(ds),hit=new Set();
+ S.items.forEach(i=>{const r=rowOf[xlKey(i.code)];if(!r)return;hit.add(i.id);
+  setN(find(c.mn,r,1),i.min);setN(find(c.mx,r,1),i.max);let tot=0;
+  calc(i).forEach(([q,a],j)=>{const L=c.L0+3*j,be=find(L+1,r,1);tot+=a;
+   setN(find(L,r,1),q);setN(find(L+2,r,1),a);
+   if(hasF(be)){if(!(k==='med'&&j===7)){drop(be);mkv(be,String(i.max-q))}}else setN(be,Math.max(0,i.max-q))});
+  const te=find(c.tot,r);if(te&&hasF(te)){drop(te);mkv(te,String(tot))}});
+ const[y,m]=mo.split('-');
+ setS(find(...xlRC(c.mo),1),THM[+m-1]);c.yr.forEach(a=>setN(find(...xlRC(a),1),+y+543));
+ ds.forEach((d,j)=>{setS(find(c.L0+1+3*j,2,1),xlThai(d));setS(find(c.L0+3*j,c.nr,1),S.user)});
+ let w=await o.z.file('xl/workbook.xml').async('string');
+ w=w.replace(/(<sheet [^>]*?name=")[^"]*(")/,(a,p,q)=>p+THM[+m-1]+q);o.z.file('xl/workbook.xml',w);
+ o.z.file(sp,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/,''));
+ return{u8:await o.z.generateAsync({type:'uint8array',compression:'DEFLATE'}),n:hit.size,hit}}
+async function xlShare(fs){
+ const F=fs.map(f=>new File([f.u8],f.name,{type:XMIME}));
+ try{if(navigator.canShare&&navigator.canShare({files:F})){await navigator.share({files:F,title:'รายการพัสดุ RAASU'});return'share'}}catch(e){if(e&&e.name==='AbortError')return'cancel'}
+ F.forEach((f,j)=>setTimeout(()=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)},j*500));return'download'}
+async function xlRun(){
+ if(!XDS.length)return toast('เพิ่มวันที่นับสต๊อกอย่างน้อย 1 วัน');
+ const ds=[...XDS].sort().reverse(),[y,m]=XM.split('-'),sfx=THM[+m-1]+(+y+543);
+ try{toast('กำลังสร้างไฟล์ Excel…');const R={};
+  for(const k of['sup','med'])R[k]=await xlBuild(k,XM,ds);
+  const hit=new Set([...R.sup.hit,...R.med.hit]);
+  XO={miss:S.items.filter(i=>!hit.has(i.id)),files:['sup','med'].map(k=>({k,n:R[k].n,u8:R[k].u8,name:XL[k].n+'_stroke_RAASU_'+sfx+'.xlsx'}))};
+  await xlShare(XO.files);xlDone()
+ }catch(e){toast(e&&e.message==='tpl'?'ไม่พบไฟล์ต้นแบบ tpl-sup.xlsx / tpl-med.xlsx (ต้องอัปโหลดขึ้น GitHub ด้วย)':'สร้างไฟล์ไม่สำเร็จ ต้องต่อเน็ตครั้งแรกเพื่อโหลดตัวสร้างไฟล์')}}
+function xlDone(){
+ sheet(`<h2>✅ สร้างไฟล์แล้ว</h2>${XO.files.map((f,j)=>`<div class="card"><b style="word-break:break-all">${f.k==='sup'?'① ':'② '}${escH(f.name)}</b><div class="mu" style="margin:4px 0 8px">ใส่ข้อมูล ${f.n} รายการ</div><button class="btn s w" onclick="xlShare([XO.files[${j}]])">📤 แชร์ไฟล์นี้</button></div>`).join('')}
+ ${XO.miss.length?`<div class="card" style="background:var(--ab)"><b>⚠️ ${XO.miss.length} รายการไม่อยู่ในไฟล์ต้นฉบับ จึงไม่ถูกส่งออก</b><div class="mu">${XO.miss.slice(0,8).map(i=>escH(i.code+' '+i.name)).join('<br>')}${XO.miss.length>8?'<br>…':''}</div></div>`:''}
+ <button class="btn w" onclick="xlShare(XO.files)">📤 แชร์ทั้ง 2 ไฟล์อีกครั้ง</button>`)}
+const xlCard=()=>`<div class="card"><b>📊 Excel ของหัวหน้า 7ส</b><div class="mu" style="margin:4px 0 10px">ส่งออก 2 ไฟล์ (พัสดุ · เวชภัณฑ์) ตามแบบเดิม · นำเข้ารายการ Min/Max และยอดคงเหลือจากไฟล์จริง</div><div class="row"><button class="btn" style="flex:1" onclick="xlOpen()">📤 ส่งออก</button><button class="btn s" style="flex:1" onclick="$('#fXl').click()">📥 นำเข้า</button></div></div>`;
+
 const LINE_GS="/* RAASU · ตัวกลางส่งข้อความเข้า LINE (Google Apps Script)\n   วิธีตั้งค่าดูในแอป: จัดการ > ส่งเข้าไลน์ > วิธีตั้งค่า */\nconst TOKEN = 'วาง Channel access token (long-lived) ที่นี่';\nconst TO    = '';              // userId (ขึ้นต้น U) หรือ groupId (ขึ้นต้น C) ของผู้รับ — เว้นว่างไว้ก่อนในรอบแรก\nconst KEY   = 'ตั้งรหัสลับของคุณ'; // ต้องตรงกับที่ใส่ในแอป\n\nfunction out(o){return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON)}\nfunction line(path,payload){\n  const r=UrlFetchApp.fetch('https://api.line.me/v2/bot/message/'+path,{method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+TOKEN},payload:JSON.stringify(payload),muteHttpExceptions:true});\n  return r.getResponseCode()===200?{ok:true}:{ok:false,err:'LINE '+r.getResponseCode()+' '+r.getContentText().slice(0,150)};\n}\nfunction doPost(e){\n  var b;try{b=JSON.parse(e.postData.contents)}catch(x){return out({ok:false,err:'bad request'})}\n  if(b.events){ /* เรียกจาก LINE webhook: ตอบ userId/groupId กลับไปให้ เอาไปใส่ TO */\n    b.events.forEach(function(v){if(v.replyToken&&v.source){var s=v.source;\n      line('reply',{replyToken:v.replyToken,messages:[{type:'text',text:'userId: '+(s.userId||'-')+(s.groupId?'\\ngroupId: '+s.groupId:'')}]})}});\n    return out({ok:true});\n  }\n  if(b.key!==KEY)return out({ok:false,err:'key'});\n  if(!TO)return out({ok:false,err:'ยังไม่ได้ใส่ TO ในสคริปต์'});\n  return out(line('push',{to:TO,messages:[{type:'text',text:String(b.text||'').slice(0,4900)}]}));\n}\nfunction doGet(){return out({ok:true,msg:'RAASU LINE relay พร้อมใช้งาน'})}\n";
 /* --- ส่งเข้า LINE อัตโนมัติ (ผ่านบอท LINE + Google Apps Script) --- */
 const lineCfg=()=>{try{const c=JSON.parse(pwLS.g('ws_line')||'null');return c&&c.url&&c.key?c:null}catch(e){return null}};
@@ -717,7 +886,7 @@ function lineClear(){if(!confirm('ลบการตั้งค่าส่ง�
 function lineCard(){const c=lineCfg();return `<div class="card"><b>💬 ส่งเข้าไลน์อัตโนมัติ</b><div class="mu" style="margin:4px 0 10px">${c?'ผู้รับ: '+escH(c.name||'(ยังไม่ตั้งชื่อ)')+' · กดปุ่ม "ส่งเข้าไลน์" ในหน้า รายการเบิก / สรุปรายงาน ได้ทันที':'ตั้งค่าครั้งเดียว แล้วกดปุ่มเดียวส่งรายการเบิก/สรุปเข้าไลน์เพื่อนได้เลย ไม่ต้องเลือกเพื่อนทุกครั้ง'}</div><button class="btn ${c?'s':''} w" onclick="lineSetup()">${c?'⚙️ แก้ไขการตั้งค่า':'⚙️ ตั้งค่าส่งเข้าไลน์'}</button></div>`}
 
 /* ===== PWA: ติดตั้งลงหน้าจอหลัก + แจ้งเตือนอัพเดทออนไลน์ ===== */
-const APP_VER='1.7.0';
+const APP_VER='1.8.0';
 let PW={dip:null,reg:null,upd:false,reload:false};
 const pwLS={g:k=>{try{return localStorage.getItem(k)}catch(e){return null}},s:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
 const pwStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
